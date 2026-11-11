@@ -1,0 +1,9 @@
+import {useState} from 'react';import {useApp} from '../store';import {Table,Badge,inp,btn2,card} from '../components/ui';import {today} from '../utils';import {attPct} from './Students';import {COURSES} from '../seed';
+const ST=['Present','Absent','Late'] as const;
+export default function Attendance(){
+ const {db,mark,toast}=useApp();const batches=Object.values(COURSES).flatMap(c=>c.batches);const [batch,setBatch]=useState(batches[0]);const [date,setDate]=useState(today());
+ const rows=db.students.filter(s=>s.batch===batch&&s.status==='Active');const cur=(id:string)=>db.attendance.find(a=>a.studentId===id&&a.date===date)?.status;
+ return <div className="space-y-4"><div className="flex flex-wrap items-center gap-3"><select aria-label="Batch" className={inp+' !w-auto'} value={batch} onChange={e=>setBatch(e.target.value)}>{batches.map(b=><option key={b}>{b}</option>)}</select><input type="date" aria-label="Date" max={today()} className={inp+' !w-auto'} value={date} onChange={e=>setDate(e.target.value)}/>
+  <button className={btn2} onClick={()=>{rows.filter(s=>!cur(s.id)).forEach(s=>mark(s.id,date,'Present'));toast('Unmarked students set to Present')}}>Mark all unmarked Present</button></div>
+  <div className={card+' text-sm'}>One record per student per day — changing a status edits the existing entry.</div>
+  <Table rows={rows} empty="No active students in this batch." cols={[{h:'Student',r:s=><b>{s.name}</b>,s:s=>s.name},{h:'Status on date',r:s=>cur(s.id)?<Badge t={cur(s.id)!}/>:<span className="text-slate-400">Not marked</span>},{h:'Mark',r:s=><div className="flex gap-1">{ST.map(x=><button key={x} aria-pressed={cur(s.id)===x} className={btn2+(cur(s.id)===x?' !bg-teal-800 !text-white':'')} onClick={()=>mark(s.id,date,x)}>{x}</button>)}</div>},{h:'Overall %',r:s=>attPct(db,s.id)+'%',s:s=>attPct(db,s.id)}]}/></div>}
