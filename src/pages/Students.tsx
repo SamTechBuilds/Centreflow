@@ -1,37 +1,54 @@
-import {useState} from 'react';import {Plus,Eye,Pencil,Trash2} from 'lucide-react';
-import {useApp} from '../store';import {Modal,Field,Confirm,Badge,Table,btn,btn2,inp} from '../components/ui';import {COURSES} from '../seed';import {Student} from '../types';import {today,uid,inr} from '../utils';
-export const attPct=(db:any,id:string)=>{const a=db.attendance.filter((x:any)=>x.studentId===id);return a.length?Math.round(a.filter((x:any)=>x.status!=='Absent').length/a.length*100):0};
+import {useState} from 'react';import {Link} from 'react-router-dom';import {Plus,Eye,Pencil,Trash2,Search,Download,MessageCircle,Phone,IndianRupee} from 'lucide-react';
+import {useApp} from '../store';import {Modal,Field,Confirm,Badge,Table,Avatar,PageHead,Progress,wa} from '../components/ui';import {Student} from '../types';import {today,uid,inr,fdate,fshort,csv} from '../utils';import {attPct as pct} from '../lib/insights';
+/** kept for older imports: attendance % for a student (0 when nothing is marked) */
+export const attPct=(db:any,id:string)=>pct(db,id)??0;
+const ST=['Active','Inactive','Completed'] as const;
 function Form({init,onSave,onClose}:{init:Student;onSave:(s:Student)=>void;onClose:()=>void}){
- const [v,setV]=useState(init);const [er,setEr]=useState<Record<string,string>>({});const set=(k:keyof Student,x:string)=>setV({...v,[k]:x});
- const pick=(c:string)=>setV({...v,course:c,batch:c?COURSES[c].batches[0]:'',fee:c?COURSES[c].fee:0});
- const go=()=>{const e:Record<string,string>={};if(!v.name.trim())e.name='Required';if(!/^\d{10}$/.test(v.phone))e.phone='10-digit phone';if(!v.course)e.course='Required';setEr(e);if(!Object.keys(e).length)onSave(v)};
+ const {db,courseMap}=useApp();const [v,setV]=useState(init);const [er,setEr]=useState<Record<string,string>>({});const set=(k:keyof Student,x:string)=>setV({...v,[k]:x});
+ const pick=(c:string)=>setV({...v,course:c,batch:c?courseMap[c]?.batches[0]||'':'',fee:c?courseMap[c]?.fee||0:0});
+ const go=()=>{const e:Record<string,string>={};if(!v.name.trim())e.name='Required';if(!/^\d{10}$/.test(v.phone))e.phone='10-digit phone';if(!v.course)e.course='Required';if(!(v.fee>=0))e.fee='Enter a valid fee';setEr(e);if(!Object.keys(e).length)onSave({...v,name:v.name.trim()})};
  return <Modal title={init.name?'Edit student':'Register student'} onClose={onClose}><div className="grid gap-3 sm:grid-cols-2">
-  <Field label="Name *" err={er.name}><input className={inp} value={v.name} onChange={e=>set('name',e.target.value)}/></Field>
-  <Field label="Phone *" err={er.phone}><input className={inp} value={v.phone} onChange={e=>set('phone',e.target.value)}/></Field>
-  <Field label="Email"><input className={inp} value={v.email} onChange={e=>set('email',e.target.value)}/></Field>
-  <Field label="Course *" err={er.course}><select className={inp} value={v.course} onChange={e=>pick(e.target.value)}><option value="">Select…</option>{Object.keys(COURSES).map(c=><option key={c}>{c}</option>)}</select></Field>
-  <Field label="Batch"><select className={inp} value={v.batch} onChange={e=>set('batch',e.target.value)}>{(v.course?COURSES[v.course].batches:[]).map(b=><option key={b}>{b}</option>)}</select></Field>
-  <Field label="Joining date"><input type="date" className={inp} value={v.joined} onChange={e=>set('joined',e.target.value)}/></Field>
-  <Field label="Status"><select className={inp} value={v.status} onChange={e=>set('status',e.target.value)}>{['Active','Inactive','Completed'].map(s=><option key={s}>{s}</option>)}</select></Field>
-  <Field label="Course fee (₹)"><input type="number" className={inp} value={v.fee} onChange={e=>setV({...v,fee:+e.target.value})}/></Field>
- </div><div className="mt-4 flex justify-end gap-2"><button className={btn2} onClick={onClose}>Cancel</button><button className={btn} onClick={go}>Save</button></div></Modal>}
+  <Field label="Name *" err={er.name}><input className="inp" value={v.name} onChange={e=>set('name',e.target.value)}/></Field>
+  <Field label="Phone *" err={er.phone}><input className="inp" inputMode="numeric" maxLength={10} value={v.phone} onChange={e=>set('phone',e.target.value.replace(/\D/g,''))}/></Field>
+  <Field label="Email"><input className="inp" type="email" value={v.email} onChange={e=>set('email',e.target.value)}/></Field>
+  <Field label="Parent / guardian"><input className="inp" value={v.guardian||''} onChange={e=>set('guardian',e.target.value)}/></Field>
+  <Field label="Course *" err={er.course}><select className="inp" value={v.course} onChange={e=>pick(e.target.value)}><option value="">Select…</option>{db.courses.map(c=><option key={c.name}>{c.name}</option>)}</select></Field>
+  <Field label="Batch"><select className="inp" value={v.batch} onChange={e=>set('batch',e.target.value)}>{(courseMap[v.course]?.batches||[]).map(b=><option key={b}>{b}</option>)}</select></Field>
+  <Field label="Joining date"><input type="date" className="inp" value={v.joined} onChange={e=>set('joined',e.target.value)}/></Field>
+  <Field label="Status"><select className="inp" value={v.status} onChange={e=>set('status',e.target.value)}>{ST.map(s=><option key={s}>{s}</option>)}</select></Field>
+  <Field label="Course fee (₹)" err={er.fee} hint="Filled from the course — edit for a discount."><input type="number" min={0} className="inp" value={v.fee} onChange={e=>setV({...v,fee:+e.target.value})}/></Field>
+ </div><div className="mt-5 flex justify-end gap-2"><button className="btn2" onClick={onClose}>Cancel</button><button className="btn" onClick={go}>Save student</button></div></Modal>}
+export function Profile({s,onClose,onEdit}:{s:Student;onClose:()=>void;onEdit:()=>void}){
+ const {db,paid,feeStatus}=useApp();const p=paid(s.id);const ap=pct(db,s.id);
+ const att=db.attendance.filter(a=>a.studentId===s.id).sort((a,b)=>b.date.localeCompare(a.date));const pays=db.payments.filter(x=>x.studentId===s.id).sort((a,b)=>b.date.localeCompare(a.date));
+ const tl=[...s.log.map(l=>({d:l.d,t:l.t,k:'log'})),...pays.map(x=>({d:x.date,t:`Paid ${inr(x.amount)} by ${x.method}`,k:'pay'}))].sort((a,b)=>b.d.localeCompare(a.d));
+ return <Modal wide title={s.name} onClose={onClose}>
+  <div className="flex flex-wrap items-center gap-3"><Avatar name={s.name} size={48}/><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-ink-soft">{s.sid} · {s.course} · {s.batch}</p><p className="text-xs text-ink-mute">Joined {fdate(s.joined)}{s.guardian?` · Guardian: ${s.guardian}`:''}</p></div><Badge t={s.status}/></div>
+  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+   <div className="rounded-2xl bg-paper-50 p-3"><p className="text-xs font-semibold text-ink-mute">Fees</p><p className="mt-0.5 font-extrabold">{inr(p)} <span className="text-xs font-semibold text-ink-mute">of {inr(s.fee)}</span></p><div className="mt-2"><Progress v={s.fee?p/s.fee*100:100} tone={feeStatus(s)==='Paid'?'mint':'sun'}/></div><p className="mt-1.5"><Badge t={feeStatus(s)}/></p></div>
+   <div className="rounded-2xl bg-paper-50 p-3"><p className="text-xs font-semibold text-ink-mute">Attendance</p><p className="mt-0.5 font-extrabold">{ap===null?'Not marked':ap+'%'}</p><div className="mt-2"><Progress v={ap??0} tone={ap!==null&&ap<75?'rose':'mint'}/></div><p className="mt-1.5 text-xs text-ink-mute">{att.length} sessions marked</p></div>
+   <div className="rounded-2xl bg-paper-50 p-3"><p className="text-xs font-semibold text-ink-mute">Contact</p><p className="mt-0.5 font-bold">{s.phone}</p><p className="truncate text-xs text-ink-mute">{s.email||'No email'}</p><div className="-ml-1.5 mt-1 flex"><a className="icon-btn" aria-label="WhatsApp" target="_blank" rel="noreferrer" href={wa(s.phone,`Hi ${s.name.split(' ')[0]}, this is ${db.centre.name}.`)}><MessageCircle size={16}/></a><a className="icon-btn" aria-label="Call" href={'tel:'+s.phone}><Phone size={16}/></a></div></div></div>
+  <h3 className="mt-5 text-sm font-bold">Last 14 sessions</h3><div className="mt-2 flex flex-wrap gap-1">{att.slice(0,14).reverse().map(a=><span key={a.id} title={`${fdate(a.date)} — ${a.status}`} className={`grid h-8 w-8 place-items-center rounded-lg text-[10px] font-bold ${a.status==='Present'?'bg-mint-100 text-mint-700':a.status==='Late'?'bg-sun-100 text-sun-600':'bg-rose-100 text-rose-700'}`}>{a.status[0]}</span>)}{!att.length&&<span className="text-sm text-ink-mute">No attendance yet.</span>}</div>
+  <h3 className="mt-5 text-sm font-bold">Timeline</h3><ol className="mt-2 space-y-2 border-l-2 border-paper-200 pl-4">{tl.map((x,i)=><li key={i} className="relative text-sm"><span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ${x.k==='pay'?'bg-mint-500':'bg-brand-400'}`}/><span className="text-xs font-semibold text-ink-mute">{fshort(x.d)}</span> — {x.t}</li>)}</ol>
+  <div className="mt-5 flex flex-wrap justify-end gap-2"><button className="btn2" onClick={onEdit}><Pencil size={15}/>Edit</button>{p<s.fee&&<Link to={`/fees?pay=${s.id}`} className="btn"><IndianRupee size={15}/>Record payment</Link>}</div></Modal>}
 export default function Students(){
- const {db,saveStudent,removeStudent,toast,paid,feeStatus}=useApp();const [q,setQ]=useState('');const [st,setSt]=useState('');const [co,setCo]=useState('');
+ const {db,saveStudent,removeStudent,toast,paid,feeStatus}=useApp();const [q,setQ]=useState('');const [st,setSt]=useState('');const [co,setCo]=useState('');const [ba,setBa]=useState('');
  const [edit,setEdit]=useState<Student|null>(null);const [view,setView]=useState<Student|null>(null);const [del,setDel]=useState<Student|null>(null);
- const rows=db.students.filter(s=>(s.name+s.phone+s.sid).toLowerCase().includes(q.toLowerCase())&&(!st||s.status===st)&&(!co||s.course===co));
- const blank=():Student=>({id:uid(),sid:'',name:'',phone:'',email:'',course:'',batch:'',joined:today(),status:'Active',fee:0,log:[]});
- return <div className="space-y-4">
-  <div className="flex flex-wrap items-center gap-2"><input aria-label="Search" placeholder="Search name, phone or ID…" className={inp+' !w-60'} value={q} onChange={e=>setQ(e.target.value)}/>
-   <select aria-label="Status" className={inp+' !w-auto'} value={st} onChange={e=>setSt(e.target.value)}><option value="">All statuses</option>{['Active','Inactive','Completed'].map(s=><option key={s}>{s}</option>)}</select>
-   <select aria-label="Course" className={inp+' !w-auto'} value={co} onChange={e=>setCo(e.target.value)}><option value="">All courses</option>{Object.keys(COURSES).map(s=><option key={s}>{s}</option>)}</select>
-   <button className={btn+' ml-auto'} onClick={()=>setEdit(blank())}><Plus size={16}/>Register student</button></div>
-  <Table rows={rows} empty="No students found." cols={[{h:'ID',r:s=>s.sid,s:s=>s.sid},{h:'Name',r:s=><b>{s.name}</b>,s:s=>s.name},{h:'Course',r:s=>s.course,s:s=>s.course},{h:'Batch',r:s=>s.batch},{h:'Joined',r:s=>s.joined,s:s=>s.joined},{h:'Status',r:s=><Badge t={s.status}/>,s:s=>s.status},
-   {h:'Actions',r:s=><div className="flex gap-2"><button aria-label="View" onClick={()=>setView(s)}><Eye size={16}/></button><button aria-label="Edit" onClick={()=>setEdit(s)}><Pencil size={16}/></button><button aria-label="Delete" className="text-red-600" onClick={()=>setDel(s)}><Trash2 size={16}/></button></div>}]}/>
+ const rows=db.students.filter(s=>(s.name+s.phone+s.sid).toLowerCase().includes(q.toLowerCase())&&(!st||s.status===st)&&(!co||s.course===co)&&(!ba||s.batch===ba));
+ const blank=():Student=>({id:uid(),sid:'',name:'',phone:'',email:'',course:'',batch:'',joined:today(),status:'Active',fee:0,log:[],guardian:''});
+ const allBatches=db.courses.filter(c=>!co||c.name===co).flatMap(c=>c.batches);
+ const actions=(s:Student)=><div className="flex"><button className="icon-btn" aria-label="View" onClick={()=>setView(s)}><Eye size={16}/></button><button className="icon-btn" aria-label="Edit" onClick={()=>setEdit(s)}><Pencil size={16}/></button><button className="icon-btn hover:!text-rose-600" aria-label="Delete" onClick={()=>setDel(s)}><Trash2 size={16}/></button></div>;
+ const att=(s:Student)=>{const p=pct(db,s.id);return p===null?<span className="text-ink-mute">—</span>:<span className={`font-semibold ${p<75?'text-rose-600':p<85?'text-sun-600':'text-mint-700'}`}>{p}%</span>};
+ return <div className="space-y-5">
+  <PageHead title="Students" sub={`${db.students.filter(s=>s.status==='Active').length} active · ${db.students.length} total`}><button className="btn2" onClick={()=>csv('students',rows.map(s=>({ID:s.sid,Name:s.name,Phone:s.phone,Email:s.email,Guardian:s.guardian||'',Course:s.course,Batch:s.batch,Joined:s.joined,Status:s.status,Fee:s.fee,Paid:paid(s.id),'Attendance %':pct(db,s.id)??''})))?toast('CSV exported'):toast('Nothing to export.',false)}><Download size={15}/>CSV</button><button className="btn" onClick={()=>setEdit(blank())}><Plus size={16}/>Register student</button></PageHead>
+  <div className="flex flex-wrap items-center gap-2"><label className="relative w-full sm:w-64"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-mute"/><input aria-label="Search" placeholder="Search name, phone or ID…" className="inp !pl-9" value={q} onChange={e=>setQ(e.target.value)}/></label>
+   <select aria-label="Status" className="inp !w-auto" value={st} onChange={e=>setSt(e.target.value)}><option value="">All statuses</option>{ST.map(s=><option key={s}>{s}</option>)}</select>
+   <select aria-label="Course" className="inp !w-auto" value={co} onChange={e=>{setCo(e.target.value);setBa('')}}><option value="">All courses</option>{db.courses.map(s=><option key={s.name}>{s.name}</option>)}</select>
+   <select aria-label="Batch" className="inp !w-auto" value={ba} onChange={e=>setBa(e.target.value)}><option value="">All batches</option>{allBatches.map(b=><option key={b}>{b}</option>)}</select></div>
+  <Table rows={rows} empty="No students found." mobile={s=><div><button className="flex w-full items-start gap-3 text-left" onClick={()=>setView(s)}><Avatar name={s.name}/><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><b className="truncate">{s.name}</b><Badge t={s.status}/></div><p className="text-xs text-ink-mute">{s.sid} · {s.batch}</p><div className="mt-1.5 flex items-center gap-3 text-xs"><Badge t={feeStatus(s)}/><span>Attendance {att(s)}</span></div></div></button><div className="mt-2 flex justify-end border-t border-paper-100 pt-1.5">{actions(s)}</div></div>} cols={[
+   {h:'Student',r:s=><button className="flex items-center gap-2.5 text-left" onClick={()=>setView(s)}><Avatar name={s.name} size={30}/><span><b className="block leading-tight hover:text-brand-700">{s.name}</b><span className="text-xs text-ink-mute">{s.sid}</span></span></button>,s:s=>s.name},{h:'Course',r:s=><span>{s.course}<span className="block text-xs text-ink-mute">{s.batch}</span></span>,s:s=>s.course},{h:'Joined',r:s=>fshort(s.joined),s:s=>s.joined},
+   {h:'Fees',r:s=><Badge t={feeStatus(s)}/>,s:s=>feeStatus(s)},{h:'Attendance',r:att,s:s=>pct(db,s.id)??-1},{h:'Status',r:s=><Badge t={s.status}/>,s:s=>s.status},{h:'',r:actions}]}/>
   {edit&&<Form init={edit} onClose={()=>setEdit(null)} onSave={s=>{if(saveStudent(s))setEdit(null)}}/>}
-  {view&&<Modal title={`${view.name} · ${view.sid}`} onClose={()=>setView(null)}><div className="space-y-3 text-sm"><p>{view.course} · {view.batch} · joined {view.joined}</p><p>{view.phone} · {view.email||'no email'}</p>
-   <p>Fees: {inr(paid(view.id))} of {inr(view.fee)} <Badge t={feeStatus(view)}/> · Attendance: <b>{attPct(db,view.id)}%</b></p>
-   <h3 className="font-bold">Activity history</h3>{view.log.map((l,i)=><p key={i} className="border-t py-1">{l.d} — {l.t}</p>)}
-   {db.payments.filter(p=>p.studentId===view.id).map(p=><p key={p.id} className="border-t py-1">{p.date} — Paid {inr(p.amount)} ({p.method})</p>)}
-   <h3 className="font-bold">Recent attendance</h3><div className="flex flex-wrap gap-1">{db.attendance.filter(a=>a.studentId===view.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,14).map(a=><span key={a.id} title={a.date}><Badge t={a.status}/></span>)}</div></div></Modal>}
-  {del&&<Confirm msg={`Delete ${del.name}? Their payments and attendance will also be removed.`} onNo={()=>setDel(null)} onYes={()=>{removeStudent(del.id);toast('Student deleted');setDel(null)}}/>}
+  {view&&<Profile s={db.students.find(x=>x.id===view.id)||view} onClose={()=>setView(null)} onEdit={()=>{setEdit(view);setView(null)}}/>}
+  {del&&<Confirm yes="Delete" msg={`Delete ${del.name}? Their payments and attendance will also be removed.`} onNo={()=>setDel(null)} onYes={()=>{removeStudent(del.id);toast('Student deleted');setDel(null)}}/>}
  </div>}

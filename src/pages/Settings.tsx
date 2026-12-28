@@ -1,12 +1,32 @@
-import {useRef,useState} from 'react';import {Download,Upload} from 'lucide-react';import {useApp} from '../store';import {card,btn,btn2,Confirm} from '../components/ui';import {today} from '../utils';
+import {useRef,useState} from 'react';import {Download,Upload,Plus,Trash2,Save} from 'lucide-react';import {useApp} from '../store';import {Confirm,Field,PageHead} from '../components/ui';import {today,inr} from '../utils';import {Course} from '../types';
 export default function Settings(){
- const {db,restore,reset,toast}=useApp();const ref=useRef<HTMLInputElement>(null);const [rs,setRs]=useState(false);
- const exp=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download=`centreflow-backup-${today()}.json`;a.click();toast('Backup downloaded')};
- const imp=async(f?:File)=>{if(!f)return;try{const d=JSON.parse(await f.text());if(!['enquiries','students','payments','attendance'].every(k=>Array.isArray(d[k])))throw new Error();restore(d)}catch{toast('Invalid backup file.',false)}if(ref.current)ref.current.value=''};
- return <div className="max-w-xl space-y-4">
-  <div className={card}><h3 className="font-bold">Backup &amp; restore</h3><p className="mt-1 text-sm text-slate-600">Data lives only in this browser. Download a backup to keep it safe or move it to another device.</p>
-   <p className="mt-2 text-xs text-slate-500">{db.enquiries.length} enquiries · {db.students.length} students · {db.payments.length} payments · {db.attendance.length} attendance records</p>
-   <div className="mt-3 flex gap-2"><button className={btn} onClick={exp}><Download size={16}/>Download backup</button><button className={btn2} onClick={()=>ref.current?.click()}><Upload size={16}/>Restore from file</button><input ref={ref} type="file" accept="application/json" hidden aria-label="Backup file" onChange={e=>imp(e.target.files?.[0])}/></div></div>
-  <div className={card}><h3 className="font-bold">Demo data</h3><p className="mt-1 text-sm text-slate-600">Restore the original fictional sample set.</p><button className={btn2+' mt-3'} onClick={()=>setRs(true)}>Reset demo data</button></div>
-  {rs&&<Confirm msg="Reset all data to the original demo set? Your changes will be lost." onYes={()=>{reset();setRs(false)}} onNo={()=>setRs(false)}/>}
+ const {db,restore,reset,toast,saveCourses,saveCentre}=useApp();const ref=useRef<HTMLInputElement>(null);const [rs,setRs]=useState(false);
+ const [centre,setCentre]=useState(db.centre);const [cs,setCs]=useState(()=>db.courses.map(c=>({...c,b:c.batches.join(', ')})));const [err,setErr]=useState('');
+ const exp=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'CentreFlow',version:2,...db},null,2)],{type:'application/json'}));a.download=`centreflow-backup-${today()}.json`;a.click();toast('Backup downloaded')};
+ const imp=async(f?:File)=>{if(!f)return;try{if(restore(JSON.parse(await f.text()))){const d=JSON.parse(await f.text());setCentre({...db.centre,...(d.centre||{})})}}catch{toast('Invalid backup file.',false)}if(ref.current)ref.current.value=''};
+ const used=(n:string)=>db.students.some(s=>s.course===n)||db.enquiries.some(e=>e.course===n);
+ const saveC=()=>{const out:Course[]=[];const names=new Set<string>();for(const c of cs){const name=c.name.trim();const batches=c.b.split(',').map(x=>x.trim()).filter(Boolean);
+  if(!name){setErr('Every course needs a name.');return}if(names.has(name.toLowerCase())){setErr(`"${name}" is listed twice.`);return}if(!(c.fee>=0)){setErr(`Enter a valid fee for ${name}.`);return}if(!batches.length){setErr(`Add at least one batch for ${name}.`);return}
+  names.add(name.toLowerCase());out.push({name,fee:+c.fee,duration:c.duration.trim(),batches})}
+  const removed=db.courses.filter(c=>!out.some(o=>o.name===c.name)&&used(c.name));if(removed.length){setErr(`${removed[0].name} has students or enquiries — rename is not supported, keep it in the list.`);return}
+  const lost=db.students.filter(s=>s.status==='Active'&&!out.find(o=>o.name===s.course)?.batches.includes(s.batch));if(lost.length){setErr(`Batch ${lost[0].batch} still has active students.`);return}
+  setErr('');saveCourses(out)};
+ return <div className="space-y-5"><PageHead title="Settings" sub="Centre details, courses and your data"/>
+  <div className="grid gap-5 xl:grid-cols-2">
+   <section className="card"><h2 className="card-t">Centre details</h2><p className="card-s">Shown on receipts, reports and WhatsApp messages.</p><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><Field label="Centre name"><input className="inp" value={centre.name} onChange={e=>setCentre({...centre,name:e.target.value})}/></Field></div><Field label="Phone"><input className="inp" value={centre.phone} onChange={e=>setCentre({...centre,phone:e.target.value})}/></Field><Field label="Address"><input className="inp" value={centre.address} onChange={e=>setCentre({...centre,address:e.target.value})}/></Field></div>
+    <button className="btn mt-4" onClick={()=>{if(!centre.name.trim()){toast('Centre name is required.',false);return}saveCentre({...centre,name:centre.name.trim()})}}><Save size={15}/>Save details</button></section>
+   <section className="card"><h2 className="card-t">Backup &amp; restore</h2><p className="mt-1 text-sm text-ink-soft">Data lives only in this browser. Download a backup to keep it safe or move it to another device.</p>
+    <p className="mt-3 rounded-2xl bg-paper-50 px-3 py-2 text-xs text-ink-mute">{db.enquiries.length} enquiries · {db.students.length} students · {db.payments.length} payments · {db.attendance.length} attendance records · {db.courses.length} courses</p>
+    <div className="mt-4 flex flex-wrap gap-2"><button className="btn" onClick={exp}><Download size={16}/>Download backup</button><button className="btn2" onClick={()=>ref.current?.click()}><Upload size={16}/>Restore from file</button><input ref={ref} type="file" accept="application/json" hidden aria-label="Backup file" onChange={e=>imp(e.target.files?.[0])}/></div>
+    <div className="mt-5 border-t border-paper-100 pt-4"><h3 className="text-sm font-bold">Demo data</h3><p className="mt-1 text-sm text-ink-soft">Restore the original fictional sample set.</p><button className="btn2 mt-3" onClick={()=>setRs(true)}>Reset demo data</button></div></section></div>
+  <section className="card"><div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="card-t">Courses &amp; batches</h2><p className="card-s">Fees here are used when a new student is admitted. Separate batches with commas.</p></div><button className="btn2" onClick={()=>setCs([...cs,{name:'',fee:0,duration:'',batches:[],b:''}])}><Plus size={15}/>Add course</button></div>
+   <div className="mt-4 space-y-3">{cs.map((c,i)=><div key={i} className="grid gap-2 rounded-2xl border border-paper-200 bg-paper-50/60 p-3 sm:grid-cols-[1.4fr_.7fr_.7fr_1.6fr_auto] sm:items-end">
+    <Field label="Course"><input className="inp" value={c.name} disabled={used(db.courses[i]?.name)&&db.courses[i]?.name===c.name&&i<db.courses.length} onChange={e=>setCs(cs.map((x,j)=>j===i?{...x,name:e.target.value}:x))}/></Field>
+    <Field label="Fee (₹)"><input type="number" min={0} className="inp" value={c.fee} onChange={e=>setCs(cs.map((x,j)=>j===i?{...x,fee:+e.target.value}:x))}/></Field>
+    <Field label="Duration"><input className="inp" placeholder="e.g. 3 months" value={c.duration} onChange={e=>setCs(cs.map((x,j)=>j===i?{...x,duration:e.target.value}:x))}/></Field>
+    <Field label="Batches"><input className="inp" value={c.b} onChange={e=>setCs(cs.map((x,j)=>j===i?{...x,b:e.target.value}:x))}/></Field>
+    <button className="icon-btn mb-1 hover:!text-rose-600" aria-label={`Remove ${c.name||'course'}`} onClick={()=>setCs(cs.filter((_,j)=>j!==i))}><Trash2 size={16}/></button></div>)}</div>
+   {err&&<p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{err}</p>}
+   <div className="mt-4 flex items-center gap-3"><button className="btn" onClick={saveC}><Save size={15}/>Save courses</button><span className="text-xs text-ink-mute">{cs.length} courses · from {inr(Math.min(...cs.map(c=>+c.fee||0)))}</span></div></section>
+  {rs&&<Confirm yes="Reset" msg="Reset all data to the original demo set? Your changes will be lost." onYes={()=>{reset();setRs(false);location.reload()}} onNo={()=>setRs(false)}/>}
  </div>}
