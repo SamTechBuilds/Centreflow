@@ -1,5 +1,7 @@
-import {DB,Enquiry,Student,Payment,Att,EStatus} from './types';import {addDays,iso} from './utils';
+import {DB,Enquiry,Student,Payment,Att,EStatus,Course,Centre} from './types';import {addDays,iso} from './utils';
 export const COURSES:Record<string,{fee:number;batches:string[]}>={'Python Programming':{fee:18000,batches:['PY-Morning','PY-Evening']},'Data Analytics':{fee:24000,batches:['DA-Weekday','DA-Weekend']},'Web Development':{fee:20000,batches:['WD-Morning','WD-Evening']},'Spoken English':{fee:8000,batches:['SE-Batch A']},'NEET Foundation':{fee:30000,batches:['NF-Batch 1']}};
+export const DEFAULT_COURSES:Course[]=[{name:'Python Programming',fee:18000,duration:'3 months',batches:['PY-Morning','PY-Evening']},{name:'Data Analytics',fee:24000,duration:'4 months',batches:['DA-Weekday','DA-Weekend']},{name:'Web Development',fee:20000,duration:'4 months',batches:['WD-Morning','WD-Evening']},{name:'Spoken English',fee:8000,duration:'2 months',batches:['SE-Batch A']},{name:'NEET Foundation',fee:30000,duration:'10 months',batches:['NF-Batch 1']}];
+export const DEFAULT_CENTRE:Centre={name:'Bright Path Learning Centre',phone:'98400 00000',address:'Anna Nagar, Chennai'};
 export const SOURCES=['Walk-in','Instagram','Website','Referral','Google Ads','Pamphlet'];
 export const STAFF=['Divya Raman','Karthik Subbu','Nisha Fernandes'];
 export const STATUSES:EStatus[]=['New','Contacted','Follow-up','Interested','Admitted','Not Interested'];
@@ -15,4 +17,4 @@ export function seed():DB{
    else if(m===1)payments.push({id:'p'+i+'a',studentId:s.id,amount:Math.round(f/2),date:joined,method:'Cash'});
    for(let d=1;d<=10;d++){const dt=new Date();dt.setDate(dt.getDate()-d);if(dt.getDay()===0)continue;const r=(i*7+d*3)%10;attendance.push({id:`a${i}_${d}`,studentId:s.id,date:iso(dt),status:r===0?'Absent':r===1?'Late':'Present'})}}
   enquiries.push(e)});
- return{enquiries,students,payments,attendance}}
+ return{enquiries,students,payments,attendance,courses:DEFAULT_COURSES.map(c=>({...c,batches:[...c.batches]})),centre:{...DEFAULT_CENTRE}}}
